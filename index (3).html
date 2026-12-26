@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A14 Studios Live TV</title>
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#0a145a;color:#fff;font:15px/1.5 system-ui,sans-serif}
+header{background:#fff;color:#0a145a;padding:14px 4%;font-size:22px;font-weight:700;border-bottom:4px solid #2638c4}
+main{max-width:1100px;margin:auto;padding:20px 12px}
+#screen{position:relative;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:16/9}
+video{width:100%;height:100%;display:block}
+#sound{position:absolute;left:50%;top:14px;translate:-50% 0;white-space:nowrap}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px}
+#status{margin-right:auto;font-weight:700}
+#status::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:#888;margin-right:8px}
+#status.on::before{background:#f23}
+button,input{font:inherit;padding:9px 16px;border-radius:8px;border:0}
+button{background:#fad232;color:#0a145a;font-weight:700;cursor:pointer}
+input{flex:1;min-width:200px}
+:focus-visible{outline:3px solid #fad232;outline-offset:2px}
+</style>
+<header>A14 Studios Live TV</header>
+<main>
+  <div id="screen">
+    <video id="v" controls autoplay playsinline></video>
+    <button id="sound" hidden>Tap for sound</button>
+  </div>
+  <div class="row">
+    <span id="status" role="status">No stream yet</span>
+    <button id="jump">Jump to live</button>
+  </div>
+  <form class="row" id="f">
+    <input id="url" type="url" placeholder="Paste your .m3u8 link" aria-label="Stream link" required>
+    <button>Play</button>
+  </form>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.13/hls.min.js"></script>
+<script>
+// Put your .m3u8 link between the quotes so every viewer gets it automatically.
+const STREAM = "";
+
+const $ = id => document.getElementById(id), v = $('v');
+let hls, retry, current = '';
+
+function status(text, on) { $('status').textContent = text; $('status').classList.toggle('on', !!on); }
+
+function play() {
+  v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
+}
+
+function load(url) {
+  clearTimeout(retry);
+  if (hls) hls.destroy();
+  hls = null;
+  current = url;
+  status('Connecting…');
+  if (window.Hls && Hls.isSupported()) {
+    hls = new Hls();
+    hls.on(Hls.Events.MANIFEST_PARSED, play);
+    hls.on(Hls.Events.ERROR, (e, data) => {
+      if (!data.fatal) return;
+      status('Stream is offline or blocked. Trying again in 5 seconds.');
+      clearTimeout(retry);
+      retry = setTimeout(() => load(current), 5000);
+    });
+    hls.loadSource(url);
+    hls.attachMedia(v);
+  } else if (v.canPlayType('application/vnd.apple.mpegurl')) {
+    v.src = url;
+    play();
+  } else status('This browser cannot play .m3u8 streams.');
+}
+
+v.onplaying = () => { status('Live', true); $('sound').hidden = !v.muted; };
+v.onvolumechange = () => { $('sound').hidden = !v.muted; };
+v.onerror = () => {
+  if (hls) return;
+  status('Stream is offline or blocked. Trying again in 5 seconds.');
+  retry = setTimeout(() => load(current), 5000);
+};
+$('sound').onclick = () => { v.muted = false; play(); };
+$('jump').onclick = () => {
+  const s = v.seekable;
+  if (s.length) { v.currentTime = hls && hls.liveSyncPosition || s.end(s.length - 1) - 3; play(); }
+};
+$('f').onsubmit = e => {
+  e.preventDefault();
+  const url = $('url').value.trim();
+  try { localStorage.a14stream = url; } catch (x) {}
+  load(url);
+};
+
+let saved = '';
+try { saved = localStorage.a14stream || ''; } catch (x) {}
+const start = new URLSearchParams(location.search).get('src') || STREAM || saved;
+if (start) { $('url').value = start; load(start); }
+</script>
+</html>
